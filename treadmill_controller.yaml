@@ -1,3 +1,9 @@
+# Compile with:
+
+# ```
+# esphome -s name 'treadmill_controller' -s area 'Gym' -s friendly_name 'Treadmill controller' compile treadmill_controller.yaml
+# ```
+
 external_components:
   - source:
       type: local
@@ -125,7 +131,8 @@ esp32_ble_tracker:
                 || x.get_name() == HEARTCAST
                 || x.get_name() == ECHO
                ) {
-              ESP_LOGD("heartcast", "Found %s at %s! Connecting...", x.get_name().c_str(), x.address_str().c_str());
+              char buf[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
+              ESP_LOGD("heartcast", "Found %s at %s! Connecting...", x.get_name().c_str(), x.address_str_to(buf));
 
               // Use address_uint64() to get the numerical format the client needs
               id(heartcast_client).set_address(x.address_uint64());
@@ -226,10 +233,11 @@ display:
       float zone_height = screen_height - (2 * zone_gap);
 
       // Position within zone calcs
-      float zone_spread = 2 * id(target_zone_width).state;
+      float zone_min = id(zone_min_hr).state;
+      float zone_max = id(zone_max_hr).state;
+      float zone_spread = zone_max - zone_min;
       float zone_pct = min(1.0f, max(0.0f,
-                           (id(display_hr) - (id(target_hr).state - id(target_zone_width).state))
-                           / zone_spread));
+                           (id(display_hr) - zone_min) / zone_spread));
 
       float speed = id(commanded_speed);
       const char* run_glyph;
@@ -255,10 +263,10 @@ display:
       it.filled_rectangle(screen_width-32, (screen_height - zone_height) / 2, 10, zone_height);
       // Zone low value
       it.printf(screen_width-20, (screen_height - zone_height) / 2 - 3, id(font2), TextAlign::TOP_LEFT,
-                "%.0f", id(target_hr).state - id(target_zone_width).state);
+                "%.0f", zone_min);
       // Zone high value
       it.printf(screen_width-20, (screen_height - zone_gap), id(font2), TextAlign::BASELINE_LEFT,
-                "%.0f", id(target_hr).state + id(target_zone_width).state);
+                "%.0f", zone_max);
       // HR zone indicator
       it.printf(screen_width-46, zone_gap + zone_pct * (zone_height - 3) - 5,
                 id(font3), TextAlign::TOP_LEFT, icons.at("arrow"));
@@ -300,10 +308,10 @@ number:
           id: calculate_hr_zone
 
   - platform: template
-    name: "Target heart rate"
-    id: target_hr
+    name: "Zone min HR"
+    id: zone_min_hr
     unit_of_measurement: "BPM"
-    icon: "mdi:bullseye-arrow"
+    icon: "mdi:format-vertical-align-bottom"
     min_value: 100
     max_value: 200
     restore_value: true
@@ -314,18 +322,53 @@ number:
       sorting_weight: 30
 
   - platform: template
-    name: "HR zone width"
-    id: target_zone_width
+    name: "Zone max HR"
+    id: zone_max_hr
     unit_of_measurement: "BPM"
-    icon: "mdi:arrow-expand-horizontal"
-    min_value: 5
-    max_value: 12
+    icon: "mdi:format-vertical-align-top"
+    min_value: 100
+    max_value: 200
     restore_value: true
     optimistic: true
     step: 1
     web_server:
       sorting_group_id: sorting_group_hr
       sorting_weight: 40
+
+  - platform: template
+    name: "Zone Target %"
+    id: zone_target_pct
+    icon: "mdi:arrow-expand-vertical"
+    min_value: 0.0
+    max_value: 1.0
+    initial_value: 0.5
+    restore_value: true
+    optimistic: true
+    step: 0.05
+    mode: slider
+    web_server:
+      sorting_group_id: sorting_group_hr
+      sorting_weight: 50
+    on_value:
+      - script.execute:
+          id: calculate_hr_zone
+
+  - platform: template
+    name: "In-zone gain"
+    id: in_zone_gain
+    icon: "mdi:tune-variant"
+    min_value: 0.0
+    max_value: 1.0
+    step: 0.05
+    initial_value: 0.3
+    restore_value: true
+    optimistic: true
+    mode: slider
+    on_value:
+      - lambda: id(treadmill_pid).set_in_band_gain(x);
+    web_server:
+      sorting_group_id: sorting_group_hr
+      sorting_weight: 60
 
 select:
   - platform: template
@@ -335,9 +378,9 @@ select:
       - "Zone 1"
       - "Zone 2"
       - "Zone 3"
+      - "Tempo (Z3/4)"
       - "Zone 4"
       - "Zone 5"
-      - "Tempo (Z3/4)"
     optimistic: true
     restore_value: no
     initial_option: "Zone 2"
@@ -427,6 +470,15 @@ sensor:
     web_server:
       sorting_group_id: sorting_group_hr
       sorting_weight: 100
+
+  - platform: template
+    name: "Target heart rate"
+    id: target_hr_sensor
+    unit_of_measurement: "BPM"
+    icon: "mdi:bullseye-arrow"
+    web_server:
+      sorting_group_id: sorting_group_hr
+      sorting_weight: 110
 
   - platform: template
     name: "PID Commanded Speed"
@@ -520,8 +572,11 @@ interval:
           // PID update
           if (id(hr_count) > 0) {
             id(hr_average) = id(hr_sum) / id(hr_count);
-            float target = id(target_hr).state;
-            float error = target - id(hr_average);
+
+            // Calculate the target HR based on stored bounds and target pct within zone.
+            float zone_min = id(zone_min_hr).state;
+            float zone_max = id(zone_max_hr).state;
+            float target = id(target_hr_sensor).state;
 
             ESP_LOGI("pid", "HR average over last 15s: %.0f BPM from %d samples",
                      id(hr_average), (int)id(hr_count));
@@ -536,7 +591,8 @@ interval:
               // Use PID controller to calculate target speed
               // Error = Target HR - Current HR (positive means we need to increase speed)
               // ESP_LOGD("pid", "Updating PID controller");
-              float speed = id(treadmill_pid).update(target, id(hr_average), millis());
+              float speed = id(treadmill_pid).update(target, id(hr_average), millis(), zone_min, zone_max);
+              float error = id(treadmill_pid).get_error();
 
               // ESP_LOGD("pid", "Setting desired speed to %.1f mph", speed);
               id(desired_speed) = speed;
@@ -621,7 +677,7 @@ script:
           float hr_max = id(max_hr).state;
           float hr_min = id(min_hr).state;
 
-          float zone_lower_bound;
+          float zone_lower_bound = 0.5;
           std::string zone = id(hr_zone).current_option();
           if (zone == "Zone 1") {
               zone_lower_bound = 0.5;
@@ -629,23 +685,27 @@ script:
               zone_lower_bound = 0.6;
           } else if (zone == "Zone 3") {
               zone_lower_bound = 0.7;
+          } else if (zone == "Tempo (Z3/4)") {
+              // Threshold between zones 3 and 4
+              zone_lower_bound = 0.75;
           } else if (zone == "Zone 4") {
               zone_lower_bound = 0.8;
           } else if (zone == "Zone 5") {
               zone_lower_bound = 0.9;
-          } else if (zone == "Tempo (Z3/4)") {
-              // Threshold between zones 3 and 4
-              zone_lower_bound = 0.75;
+          } else {
+            ESP_LOGE("hr_zone", "Unknown zone option: %s", zone.c_str());
           }
 
           // Karvonen formula
           int zone_min = std::round(hr_min + zone_lower_bound * (hr_max - hr_min));
           int zone_max = std::round(hr_min + (zone_lower_bound + 0.1) * (hr_max - hr_min)) - (zone_lower_bound < 0.9 ? 1 : 0.0);
 
-          id(target_hr).publish_state(std::round((zone_min + zone_max) / 2.0f));
-          id(target_zone_width).publish_state(std::round((zone_max - zone_min) / 2.0f));
-          ESP_LOGI("hr_zone", "HR zone: %s  Lower: %d  Upper: %d  Target: %d  Width: %d",
-          zone.c_str(), zone_min, zone_max, (int)id(target_hr).state, (int)id(target_zone_width).state);
+          id(zone_min_hr).publish_state(zone_min);
+          id(zone_max_hr).publish_state(zone_max);
+
+          float target = zone_min + id(zone_target_pct).state * (zone_max - zone_min);
+          id(target_hr_sensor).publish_state(target);
+          ESP_LOGI("hr_zone", "HR zone: %s  Lower: %d  Upper: %d ", zone.c_str(), zone_min, zone_max);
 
   - id: reset_globals
     then:

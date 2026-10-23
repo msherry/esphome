@@ -32,10 +32,19 @@ namespace esphome {
             last_d_ = 0;
         }
 
-        float PIDController::update(float setpoint, float measured, uint32_t now_ms) {
+        float PIDController::calculate_error(float setpoint, float measured, float lo, float hi) {
+            float error;
+            if (measured > hi) error = gain_ * (setpoint - hi) + (hi - measured);
+            else if (measured < lo) error = gain_ * (setpoint - lo) + (lo - measured);
+            else error = gain_ * (setpoint - measured);
+
+            return error;
+        }
+
+        float PIDController::update(float setpoint, float measured, uint32_t now_ms, float lo, float hi) {
             if (last_time_ == 0) {
                 last_time_ = now_ms;
-                prev_error_ = setpoint - measured;
+                prev_error_ = calculate_error(setpoint, measured, lo, hi);
                 return last_output_;
             }
 
@@ -48,7 +57,8 @@ namespace esphome {
                 return last_output_;
             }
 
-            float error = setpoint - measured;
+            // Attenuate error while inside zone, keep the full error for any part outside the zone.
+            float error = calculate_error(setpoint, measured, lo, hi);
 
             // Only integrate if we're close to the setpoint, to prevent too much windup.
             if (std::abs(error) <= 40) {
@@ -84,5 +94,6 @@ namespace esphome {
         float PIDController::get_proportional() {return last_p_;}
         float PIDController::get_integral() {return last_i_;}
         float PIDController::get_derivative() {return last_d_;}
+        float PIDController::get_error() {return prev_error_;}
     }  // namespace pid_controller
 }  // namespace esphome

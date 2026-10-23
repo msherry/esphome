@@ -16,20 +16,25 @@ class PIDController : public Component {
   void setup() override;
   void reset();
 
-  float update(float setpoint, float measured, uint32_t now_ms);
+  float update(float setpoint, float measured, uint32_t now_ms, float lo, float hi);
   float get_proportional();
   float get_integral();
   float get_derivative();
+  float get_error();
 
   void set_kp(float kp) { kp_ = kp; }
   void set_ki(float ki) { ki_ = ki; }
   void set_kd(float kd) { kd_ = kd; }
   void set_output_limits(float out_min, float out_max);
+  void set_in_band_gain(float gain) { gain_ = gain; }
 
  protected:
+  float calculate_error(float setpoint, float measured, float lo, float hi);
+
   float kp_;
   float ki_;
   float kd_;
+  float gain_ = 0.3;
 
   float integral_ = 0;
   float prev_error_ = 0;
