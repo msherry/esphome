@@ -20,7 +20,9 @@ api:
 # Enable over-the-air updates.
 ota:
   - platform: esphome
-    password: !secret ota_passwd
+    # https://esphome.io/components/ota/esphome/#enabling-encryption-on-an-existing-device
+    # password: !secret ota_passwd
+    encryption:
 
 wifi:
   ssid: !secret wifi_ssid
