@@ -9,6 +9,10 @@ esp32:
 packages:
   device_base: !include _common.yaml
 
+esp32_ble_tracker:
+
+bluetooth_proxy:
+  active: true
 
 # https://community.home-assistant.io/t/esp32-c3-72x40-oled-esphome/852490/9
 sensor:
