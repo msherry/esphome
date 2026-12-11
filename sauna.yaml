@@ -1,3 +1,6 @@
+# Compile with:
+# esphome run sauna.yaml
+
 substitutions:
   name: sauna
   friendly_name: "Sauna"
@@ -14,18 +17,30 @@ packages:
 #   use_address: sauna2.local
 
 sensor:
-  # DHT11 temp/humidity sensor
+  # DHT22 temp/humidity sensor - upper
   - platform: dht
-    # model: DHT11
+    model: DHT22
     pin: D2
       # number: D2
       # mode:
       #   input: true
-      #   pullup: false           # This DHT11 has an external pullup resistor
+      #   pullup: false           # This DHT22 has an external pullup resistor
     temperature:
       name: "${friendly_name} Temperature"
       accuracy_decimals: 1
     humidity:
       name: "${friendly_name} Humidity"
+      accuracy_decimals: 1
+    update_interval: 60s
+
+  # DHT22 temp/humidity sensor - lower
+  - platform: dht
+    model: DHT22
+    pin: D5
+    temperature:
+      name: "${friendly_name} Temperature lower"
+      accuracy_decimals: 1
+    humidity:
+      name: "${friendly_name} Humidity lower"
       accuracy_decimals: 1
     update_interval: 60s
