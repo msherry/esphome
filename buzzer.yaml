@@ -3,8 +3,8 @@ substitutions:
   friendly_name: "Buzzer"
   area: Stairwell
 
-esp8266:
-  board: esp01_1m
+esp32:
+  variant: esp32c3
 
 packages:
   device_base: !include _common.yaml
@@ -17,6 +17,24 @@ globals:
     restore_value: true
     initial_value: 'true'
 
+binary_sensor:
+  - platform: gpio
+    id: door_button
+    name: "Door button"
+    use_interrupt: false        # opto zero-crossing edge storm kills wifi
+    pin:
+      number: GPIO1
+      mode: INPUT
+    filters:
+      - delayed_on: 100ms
+      - delayed_off: 100ms
+    on_press:
+      # Unlock while the buzz is still sounding. Needs "Allow the device to perform Home Assistant
+      # actions" enabled for this device in the ESPHome integration.
+      - homeassistant.action:
+          action: lock.unlock
+          data:
+            entity_id: lock.front_door_2
 
 number:
   - platform: template
@@ -29,6 +47,31 @@ number:
     initial_value: 4
     unit_of_measurement: s
 
+sensor:
+  - platform: adc
+    id: battery_adc
+    pin: GPIO3
+    name: "Battery ADC Raw"
+    update_interval: 60s
+    disabled_by_default: true
+    attenuation: 12db
+    sampling_mode: avg
+    samples: 16
+    on_value:
+      component.update: battery_voltage
+
+  - platform: template
+    id: battery_voltage
+    name: "Battery Voltage"
+    unit_of_measurement: "V"
+    device_class: voltage
+    state_class: measurement
+    update_interval: never
+    lambda: |
+        // Account for the 330k/470k voltage divider (reversed from sauna_remote): (VBat = Vadc *
+        // (330k + 470k)/330k).
+        return id(battery_adc).state * 2.42;
+
 switch:
   # Turn on/off the buzzer relay - meant to be used as a helper
   - platform: gpio
@@ -37,6 +80,17 @@ switch:
     name: Door buzzer relay
     pin: GPIO0
     entity_category: diagnostic
+    on_turn_on:
+      - if:
+          condition:
+            lambda: 'return id(enabled);'
+          then:
+            - script.execute: relay_failsafe
+          else:
+            - logger.log: "Relay blocked: buzzer disabled"
+            - switch.turn_off: relay
+    on_turn_off:
+      - script.stop: relay_failsafe
 
   # It creates a "virtual" switch based on a global variable.
   - platform: template
@@ -65,19 +119,29 @@ button:
               lambda: 'return id(enabled);'
             then:
               - logger.log: "Button pressed"
-              - switch.turn_on: relay
-              - delay: !lambda 'return (uint32_t)(id(buzzer_delay_seconds).state * 1000);' # values are in ms when computed
-              - switch.turn_off: relay
+              - script.execute: buzz_door
             else:
               - logger.log: "Button press ignored: buzzer disabled"
 
-# Try to cut idle power usage: https://github.com/esphome/feature-requests/issues/2586
-binary_sensor:
-  - platform: gpio
-    id: gpio3
-    pin:
-      number: GPIO3
-      mode: INPUT_PULLUP
+script:
+  # A press during an active buzz restarts the timer instead of being cut short by the first one
+  - id: buzz_door
+    mode: restart
+    then:
+      - switch.turn_on: relay
+      - delay: !lambda 'return (uint32_t)(id(buzzer_delay_seconds).state * 1000);' # values are in ms when computed
+      - switch.turn_off: relay
+
+  # Hard cap on relay on-time, however it was turned on. Must exceed the max Buzzer Delay (10s).
+  - id: relay_failsafe
+    mode: restart
+    then:
+      - delay: 15s
+      - logger.log:
+          level: WARN
+          format: "Relay on for 15s, forcing off"
+      - switch.turn_off: relay
 
 wifi:
   power_save_mode: light
+  output_power: 8.5dB           # helps with wifi auth errors, somehow
