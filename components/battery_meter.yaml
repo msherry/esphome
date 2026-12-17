@@ -44,7 +44,7 @@ sensor:
       float v = id(battery_voltage).state;
 
       const float v_full = 4.20;   // full
-      const float v_empty = 3.00;  // empty
+      const float v_empty = 3.20;  // "empty" = roughly where the ESP browns out, not cell cutoff
 
       // Clamp measurable range
       if (v > v_full) v = v_full;
@@ -52,18 +52,21 @@ sensor:
 
       // Piecewise discharge curve (Li-ion 1S)
       // {voltage, percent}
+      // Voltages are the cell's 10%-step points from a 3.00V-empty curve;
+      // percentages are re-zeroed so that 3.20V (6.67% on that curve) reads 0:
+      // p' = (p - 6.67) / 0.9333
       const float curve[][2] = {
-        {3.00,   0},
-        {3.30,  10},
-        {3.42,  20},
-        {3.50,  30},
-        {3.62,  40},
-        {3.70,  50},
-        {3.78,  60},
-        {3.85,  70},
-        {3.98,  80},
-        {4.10,  90},
-        {4.20, 100}
+        {3.20,   0.0},
+        {3.30,   3.6},
+        {3.42,  14.3},
+        {3.50,  25.0},
+        {3.62,  35.7},
+        {3.70,  46.4},
+        {3.78,  57.1},
+        {3.85,  67.9},
+        {3.98,  78.6},
+        {4.10,  89.3},
+        {4.20, 100.0}
       };
 
       // Iterate across points and interpolate
