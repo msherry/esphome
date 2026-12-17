@@ -26,7 +26,7 @@ binary_sensor:
       number: GPIO1
       mode: INPUT
     filters:
-      - delayed_on: 100ms
+      - delayed_on: 30ms
       - delayed_off: 100ms
     on_press:
       # Unlock while the buzz is still sounding. Needs "Allow the device to perform Home Assistant
