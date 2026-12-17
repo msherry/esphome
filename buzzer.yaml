@@ -6,16 +6,20 @@ substitutions:
 esp32:
   variant: esp32c3
 
-packages:
-  device_base: !include _common.yaml
-
-
-# Global to store the enabled state of the buzzer
 globals:
+  # Global to store the enabled state of the buzzer
   - id: enabled
     type: bool
     restore_value: true
     initial_value: 'true'
+
+packages:
+  device_base: !include _common.yaml
+  battery: !include
+    file: components/battery_meter.yaml
+    vars:
+      adc_pin: GPIO3
+      voltage_divider_multiplier: 2.42 # 330k/470k
 
 binary_sensor:
   - platform: gpio
@@ -46,31 +50,6 @@ number:
     step: 1
     initial_value: 4
     unit_of_measurement: s
-
-sensor:
-  - platform: adc
-    id: battery_adc
-    pin: GPIO3
-    name: "Battery ADC Raw"
-    update_interval: 60s
-    disabled_by_default: true
-    attenuation: 12db
-    sampling_mode: avg
-    samples: 16
-    on_value:
-      component.update: battery_voltage
-
-  - platform: template
-    id: battery_voltage
-    name: "Battery Voltage"
-    unit_of_measurement: "V"
-    device_class: voltage
-    state_class: measurement
-    update_interval: never
-    lambda: |
-        // Account for the 330k/470k voltage divider (reversed from sauna_remote): (VBat = Vadc *
-        // (330k + 470k)/330k).
-        return id(battery_adc).state * 2.42;
 
 switch:
   # Turn on/off the buzzer relay - meant to be used as a helper

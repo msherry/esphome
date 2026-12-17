@@ -1,3 +1,8 @@
+substitutions:
+  name: sauna_remote
+  friendly_name: "Sauna remote"
+  area: Gym
+
 esp32:
   board: nologo_esp32c3_super_mini
   variant: esp32c3
@@ -6,12 +11,12 @@ esp32:
 
 packages:
   device_base: !include _common.yaml
+  battery: !include
+    file: components/battery_meter.yaml
+    vars:
+      adc_pin: GPIO0
+      voltage_divider_multiplier: 1.702 # 470k/330k
 
-globals:
-  id: battery_percentage_global
-  type: float
-  restore_value: yes
-  initial_value: '0'
 
 esphome:
   on_boot:
@@ -229,117 +234,8 @@ text_sensor:
             id(toggle_outlet_on_button_wake).execute();
 
 sensor:
-  - platform: adc
-    id: battery_adc
-    pin: GPIO0
-    name: "Battery ADC Raw"
-    update_interval: never
-    disabled_by_default: true
-    attenuation: 12db
-    sampling_mode: avg
-    samples: 16
-    on_value:
-      component.update: battery_voltage
-
-  - platform: template
-    id: battery_voltage
-    name: "Battery Voltage"
-    unit_of_measurement: "V"
-    device_class: voltage
-    state_class: measurement
-    update_interval: never
-    lambda: |-
-      // Account for the 470k/330k voltage divider (Vbat = Vadc * (470k + 330k)/470k)
-      return id(battery_adc).state * 1.702;
-    filters:
-      - clamp:
-          min_value: 2.8
-          max_value: 4.25
-    on_value:
-      component.update: battery_percentage_raw
-
-  - platform: template
-    id: battery_percentage_raw
-    name: "Battery Percentage raw"
-    unit_of_measurement: "%"
-    device_class: battery
-    state_class: measurement
-    update_interval: never
-    disabled_by_default: true
-    lambda: |-
-      float v = id(battery_voltage).state;
-
-      const float v_full = 4.20;   // full
-      const float v_empty = 3.00;  // empty
-
-      // Clamp measurable range
-      if (v > v_full) v = v_full;
-      else if (v < v_empty) v = v_empty;
-
-      // Piecewise discharge curve (Li-ion 1S)
-      // {voltage, percent}
-      const float curve[][2] = {
-        {3.00,   0},
-        {3.30,  10},
-        {3.42,  20},
-        {3.50,  30},
-        {3.62,  40},
-        {3.70,  50},
-        {3.78,  60},
-        {3.85,  70},
-        {3.98,  80},
-        {4.10,  90},
-        {4.20, 100}
-      };
-
-      // Iterate across points and interpolate
-      for (int i = 0; i < (int)(sizeof(curve)/sizeof(curve[0])) - 1; i++) {
-        float v_low = curve[i][0];
-        float p_low = curve[i][1];
-        float v_high  = curve[i+1][0];
-        float p_high  = curve[i+1][1];
-
-        if (v <= v_high) {
-          // Linear interpolation
-          float pct = p_low + (p_high - p_low) * ((v - v_low) / (v_high - v_low));
-          return pct;
-        }
-      }
-
-      // Fallback (should never hit)
-      return 0.0;
-
-      // Original, non-interpolated formula
-      // return (v - v_empty) / (v_full - v_empty) * 100.0;
-    on_value:
-      component.update: battery_percentage
-
-  - platform: template
-    id: battery_percentage
-    name: "Battery Percentage"
-    unit_of_measurement: "%"
-    device_class: battery
-    state_class: measurement
-    update_interval: never
-    lambda: |-
-      float raw = id(battery_percentage_raw).state;
-      float acc = id(battery_percentage_global);
-      float cur = 0.0;
-      float alpha = 0.25;
-
-      if (raw / acc > 2.0) {
-        // Over 100% difference, use the new value directly
-        alpha = 1.0;
-      } else if (raw > acc || acc / raw > 1.1) {
-        // Over 10% difference or an increase, higher alpha value
-        alpha = 0.5;
-        ESP_LOGI("sauna_remote", "Using higher α %.02f for raw: %.02f  acc: %.02f", alpha, raw, acc);
-      }
-      // Exponential moving average
-      cur = (1-alpha) * acc + alpha * raw;
-      id(battery_percentage_global) = cur;
-      return cur;
-
+  - id: !extend battery_adc
+    update_interval: never      # ADC reads are handled manually when coming out of sleep
   - platform: template
     name: "Wakeup Cause"
     id: wakeup_cause
