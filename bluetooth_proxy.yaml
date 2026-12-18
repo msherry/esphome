@@ -1,0 +1,21 @@
+substitutions:
+  name: bluetooth-proxy
+  friendly_name: "Bluetooth proxy"
+  area: Garage
+
+esp32:
+  variant: ESP32
+  framework:
+    type: esp-idf
+
+packages:
+  device_base: !include _common.yaml
+
+# Remove web_server and captive_portal to save ram
+web_server: !remove
+captive_portal: !remove
+
+esp32_ble_tracker:
+
+bluetooth_proxy:
+  active: true

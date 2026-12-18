@@ -36,9 +36,9 @@ binary_sensor:
       # Unlock while the buzz is still sounding. Needs "Allow the device to perform Home Assistant
       # actions" enabled for this device in the ESPHome integration.
       - homeassistant.action:
-          action: lock.unlock
+          action: script.turn_on
           data:
-            entity_id: lock.front_door_2
+            entity_id: script.unlock_front_door # runs multiple unlock commands over various protocols
 
 number:
   - platform: template
