@@ -23,7 +23,7 @@ esp32:
       minimum_chip_revision: "3.1"
 
 packages:
-  device_base: !include _common.yaml
+  device_base: !include _common32.yaml
 
 web_server:
   sorting_groups:

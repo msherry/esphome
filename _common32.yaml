@@ -1,0 +1,8 @@
+packages:
+  device_base: !include _common.yaml
+
+wifi:
+  power_save_mode: light
+  # helps with wifi auth errors, somehow - poorly matched antenna on supermini
+  # c3. May not be necessary for other boards
+  output_power: 8.5dB

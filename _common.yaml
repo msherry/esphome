@@ -43,6 +43,7 @@ web_server:
   port: 80
   version: 3
   local: false                  # whether to include js files locally, or host them on the internet
+  ota: false                    # Don't allow (unencrypted) uploads via http
 
 # Sync time with Home Assistant.
 time:

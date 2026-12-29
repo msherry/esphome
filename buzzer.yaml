@@ -14,7 +14,7 @@ globals:
     initial_value: 'true'
 
 packages:
-  device_base: !include _common.yaml
+  device_base: !include _common32.yaml
   battery: !include
     file: components/battery_meter.yaml
     vars:
@@ -120,7 +120,3 @@ script:
           level: WARN
           format: "Relay on for 15s, forcing off"
       - switch.turn_off: relay
-
-wifi:
-  power_save_mode: light
-  output_power: 8.5dB           # helps with wifi auth errors, somehow

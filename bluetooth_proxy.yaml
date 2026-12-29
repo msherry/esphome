@@ -9,7 +9,7 @@ esp32:
     type: esp-idf
 
 packages:
-  device_base: !include _common.yaml
+  device_base: !include _common32.yaml
 
 # Remove web_server and captive_portal to save ram
 web_server: !remove

@@ -6,28 +6,40 @@ substitutions:
   friendly_name: "Sauna"
   area: Gym
 
-esp8266:
-  board: d1_mini
+esp32:
+  board: nologo_esp32c3_super_mini
+  framework:
+    type: esp-idf
 
 packages:
-  device_base: !include _common.yaml
+  device_base: !include _common32.yaml
 
-# wifi:
-#   # for changing name -- use old name here, rename above
-#   use_address: sauna2.local
+# esp32_ble_tracker:
+
+# bluetooth_proxy:
+#   active: true
 
 sensor:
   # DHT22 temp/humidity sensor - upper
   - platform: dht
     model: DHT22
-    pin: D2
-      # number: D2
+    pin: GPIO4
+      # number: GPIO4
       # mode:
       #   input: true
       #   pullup: false           # This DHT22 has an external pullup resistor
     temperature:
       name: "${friendly_name} Temperature"
       accuracy_decimals: 1
+      on_raw_value:
+        then:
+          - if:
+              condition:
+                lambda: 'return isnan(x);'
+              then:
+                - switch.turn_off: upper_dht_power
+                - delay: 5s
+                - switch.turn_on: upper_dht_power
     humidity:
       name: "${friendly_name} Humidity"
       accuracy_decimals: 1
@@ -36,11 +48,32 @@ sensor:
   # DHT22 temp/humidity sensor - lower
   - platform: dht
     model: DHT22
-    pin: D5
+    pin: GPIO5
     temperature:
       name: "${friendly_name} Temperature lower"
       accuracy_decimals: 1
+      on_raw_value:
+        then:
+          - if:
+              condition:
+                lambda: 'return isnan(x);'
+              then:
+                - switch.turn_off: lower_dht_power
+                - delay: 5s
+                - switch.turn_on: lower_dht_power
     humidity:
       name: "${friendly_name} Humidity lower"
       accuracy_decimals: 1
     update_interval: 60s
+
+switch:
+  - platform: gpio
+    pin: GPIO6
+    id: upper_dht_power
+    restore_mode: ALWAYS_ON
+    internal: true
+  - platform: gpio
+    pin: GPIO7
+    id: lower_dht_power
+    restore_mode: ALWAYS_ON
+    internal: true
