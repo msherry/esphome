@@ -37,6 +37,10 @@ sensor:
               condition:
                 lambda: 'return isnan(x);'
               then:
+                - logger.log:
+                    format: "Upper DHT22 read failed, resetting"
+                    level: WARN
+                    tag: "sauna"
                 - switch.turn_off: upper_dht_power
                 - delay: 5s
                 - switch.turn_on: upper_dht_power
@@ -58,6 +62,10 @@ sensor:
               condition:
                 lambda: 'return isnan(x);'
               then:
+                - logger.log:
+                    format: "Upper DHT22 read failed, resetting"
+                    level: WARN
+                    tag: "sauna"
                 - switch.turn_off: lower_dht_power
                 - delay: 5s
                 - switch.turn_on: lower_dht_power
