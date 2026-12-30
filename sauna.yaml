@@ -10,14 +10,18 @@ esp32:
   board: nologo_esp32c3_super_mini
   framework:
     type: esp-idf
+    advanced:
+      flash_chip: generic
 
 packages:
   device_base: !include _common32.yaml
 
-# esp32_ble_tracker:
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
 
-# bluetooth_proxy:
-#   active: true
+bluetooth_proxy:
+  active: false
 
 sensor:
   # DHT22 temp/humidity sensor - upper

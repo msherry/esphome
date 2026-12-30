@@ -4,7 +4,11 @@ substitutions:
   area: Stairwell
 
 esp32:
-  variant: esp32c3
+  board: nologo_esp32c3_super_mini
+  framework:
+    type: esp-idf
+    advanced:
+      flash_chip: generic
 
 globals:
   # Global to store the enabled state of the buzzer
@@ -20,6 +24,13 @@ packages:
     vars:
       adc_pin: GPIO3
       voltage_divider_multiplier: 2.42 # 330k/470k
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+
+bluetooth_proxy:
+  active: false
 
 binary_sensor:
   - platform: gpio
