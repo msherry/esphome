@@ -74,6 +74,10 @@ sensor:
       accuracy_decimals: 1
     update_interval: 60s
 
+  - platform: debug
+    min_free:
+      name: "${friendly_name} Heap Min Free"
+
 switch:
   - platform: gpio
     pin: GPIO6

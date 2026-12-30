@@ -45,32 +45,15 @@ web_server:
   local: false                  # whether to include js files locally, or host them on the internet
   ota: false                    # Don't allow (unencrypted) uploads via http
 
+debug:
+  update_interval: 60s
+
 # Sync time with Home Assistant.
 time:
   - platform: homeassistant
     id: homeassistant_time
     update_interval: 15min
 
-
-# Text sensors with general information.
-text_sensor:
-  # Expose ESPHome version as sensor.
-  - platform: version
-    name: ESPHome Version
-    entity_category: diagnostic
-    disabled_by_default: true
-  # Expose WiFi information as sensors.
-  - platform: wifi_info
-    ip_address:
-      name: "${friendly_name} IP"
-      entity_category: diagnostic
-    ssid:
-      name: "${friendly_name} SSID"
-      entity_category: diagnostic
-    bssid:
-      name: "${friendly_name} BSSID"
-      entity_category: diagnostic
-      disabled_by_default: true
 
 # Exposed switches/buttons.
 button:
@@ -93,3 +76,23 @@ sensor:
     update_interval: ${update_interval}
     entity_category: diagnostic
     disabled_by_default: true
+
+# Text sensors with general information.
+text_sensor:
+  # Expose ESPHome version as sensor.
+  - platform: version
+    name: ESPHome Version
+    entity_category: diagnostic
+    disabled_by_default: true
+  # Expose WiFi information as sensors.
+  - platform: wifi_info
+    ip_address:
+      name: "${friendly_name} IP"
+      entity_category: diagnostic
+    ssid:
+      name: "${friendly_name} SSID"
+      entity_category: diagnostic
+    bssid:
+      name: "${friendly_name} BSSID"
+      entity_category: diagnostic
+      disabled_by_default: true
