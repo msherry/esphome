@@ -26,7 +26,8 @@ class PIDController : public Component {
   void set_ki(float ki) { ki_ = ki; }
   void set_kd(float kd) { kd_ = kd; }
   void set_output_limits(float out_min, float out_max);
-  void set_in_band_gain(float gain) { gain_ = gain; }
+  void set_in_band_gain_lower(float gain) { gain_lower_ = gain; }
+  void set_in_band_gain_upper(float gain) { gain_upper_ = gain; }
 
  protected:
   float calculate_error(float setpoint, float measured, float lo, float hi);
@@ -34,7 +35,8 @@ class PIDController : public Component {
   float kp_;
   float ki_;
   float kd_;
-  float gain_ = 0.3;
+  float gain_lower_ = 0.3;
+  float gain_upper_ = 0.2;
 
   float integral_ = 0;
   float prev_error_ = 0;

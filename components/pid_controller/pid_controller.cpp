@@ -34,9 +34,12 @@ namespace esphome {
 
         float PIDController::calculate_error(float setpoint, float measured, float lo, float hi) {
             float error;
-            if (measured > hi) error = gain_ * (setpoint - hi) + (hi - measured);
-            else if (measured < lo) error = gain_ * (setpoint - lo) + (lo - measured);
-            else error = gain_ * (setpoint - measured);
+            if (measured > hi) error = gain_upper_ * (setpoint - hi) + (hi - measured);
+            else if (measured < lo) error = gain_lower_ * (setpoint - lo) + (lo - measured);
+            else {
+                float gain = (measured > setpoint) ? gain_upper_ : gain_lower_;
+                error = gain * (setpoint - measured);
+            }
 
             return error;
         }

@@ -1,8 +1,13 @@
 # Compile with:
 
 # ```
-# esphome -s name 'treadmill_controller' -s area 'Gym' -s friendly_name 'Treadmill controller' compile treadmill_controller.yaml
+# esphome compile treadmill_controller.yaml
 # ```
+
+substitutions:
+  name: "treadmill_controller"
+  area: "Gym"
+  friendly_name: "Treadmill controller"
 
 external_components:
   - source:
@@ -354,8 +359,8 @@ number:
           id: calculate_hr_zone
 
   - platform: template
-    name: "In-zone gain"
-    id: in_zone_gain
+    name: "In-zone gain (below setpoint)"
+    id: in_zone_gain_lower
     icon: "mdi:tune-variant"
     min_value: 0.0
     max_value: 1.0
@@ -365,10 +370,27 @@ number:
     optimistic: true
     mode: slider
     on_value:
-      - lambda: id(treadmill_pid).set_in_band_gain(x);
+      - lambda: id(treadmill_pid).set_in_band_gain_lower(x);
     web_server:
       sorting_group_id: sorting_group_hr
       sorting_weight: 60
+
+  - platform: template
+    name: "In-zone gain (above setpoint)"
+    id: in_zone_gain_upper
+    icon: "mdi:tune-variant"
+    min_value: 0.0
+    max_value: 1.0
+    step: 0.05
+    initial_value: 0.2
+    restore_value: true
+    optimistic: true
+    mode: slider
+    on_value:
+      - lambda: id(treadmill_pid).set_in_band_gain_upper(x);
+    web_server:
+      sorting_group_id: sorting_group_hr
+      sorting_weight: 70
 
 select:
   - platform: template
