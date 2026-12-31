@@ -29,31 +29,10 @@ sensor:
     id: upper_dht
     model: DHT22
     pin: GPIO4
-      # number: GPIO4
-      # mode:
-      #   input: true
-      #   pullup: false           # This DHT22 has an external pullup resistor
     temperature:
+      id: upper_temp
       name: "${friendly_name} Temperature"
       accuracy_decimals: 1
-      on_raw_value:
-        then:
-          - if:
-              condition:
-                and:
-                  - lambda: 'return isnan(x);'
-                  # Don't reset again if the first reset fails
-                  - not:
-                      script.is_running: reread_dhts
-              then:
-                - logger.log:
-                    format: "Upper DHT22 read failed, resetting"
-                    level: WARN
-                    tag: "sauna"
-                - switch.turn_off: upper_dht_power
-                - delay: 5s
-                - switch.turn_on: upper_dht_power
-                - script.execute: reread_dhts
     humidity:
       name: "${friendly_name} Humidity"
       accuracy_decimals: 1
@@ -65,25 +44,9 @@ sensor:
     model: DHT22
     pin: GPIO5
     temperature:
+      id: lower_temp
       name: "${friendly_name} Temperature lower"
       accuracy_decimals: 1
-      on_raw_value:
-        then:
-          - if:
-              condition:
-                and:
-                  - lambda: 'return isnan(x);'
-                  - not:
-                      script.is_running: reread_dhts
-              then:
-                - logger.log:
-                    format: "Lower DHT22 read failed, resetting"
-                    level: WARN
-                    tag: "sauna"
-                - switch.turn_off: lower_dht_power
-                - delay: 5s
-                - switch.turn_on: lower_dht_power
-                - script.execute: reread_dhts
     humidity:
       name: "${friendly_name} Humidity lower"
       accuracy_decimals: 1
@@ -111,12 +74,35 @@ interval:
     then:
       - component.update: upper_dht
       - component.update: lower_dht
+      - script.execute: check_dhts
 
 script:
-  # Reread both DHTs after cycling one. Only one instance allowed at a time (if both sensors fail)
-  - id: reread_dhts
-    mode: restart
+  # Power-cycle any DHT that just read NaN, then reread it
+  - id: check_dhts
     then:
-      - delay: 3s               # DHT22 needs ~2s to boot up
-      - component.update: upper_dht
-      - component.update: lower_dht
+      - if:
+          condition:
+            lambda: 'return isnan(id(upper_temp).state);'
+          then:
+            - logger.log:
+                format: "Upper DHT22 read failed, resetting"
+                level: WARN
+                tag: "sauna"
+            - switch.turn_off: upper_dht_power
+            - delay: 5s
+            - switch.turn_on: upper_dht_power
+            - delay: 3s
+            - component.update: upper_dht
+      - if:
+          condition:
+            lambda: 'return isnan(id(lower_temp).state);'
+          then:
+            - logger.log:
+                format: "Lower DHT22 read failed, resetting"
+                level: WARN
+                tag: "sauna"
+            - switch.turn_off: lower_dht_power
+            - delay: 5s
+            - switch.turn_on: lower_dht_power
+            - delay: 3s
+            - component.update: lower_dht
