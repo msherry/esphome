@@ -1,0 +1,37 @@
+# Compile with:
+# esphome compile package_sensor.yaml
+
+substitutions:
+   name: package_sensor
+   friendly_name: "Package sensor"
+   area: "Garage"
+
+esp32:
+  board: nologo_esp32c3_super_mini
+  framework:
+    type: esp-idf
+    advanced:
+      flash_chip: generic
+
+packages:
+  device_base: !include _common32.yaml
+
+binary_sensor:
+  - platform: template
+    name: "Package present"
+    lambda: |-
+        return id(ultrasonic_sensor).state < 1.0;
+
+sensor:
+  - platform: ultrasonic
+    trigger_pin: GPIO4
+    echo_pin: GPIO5
+    name: "Ultrasonic sensor"
+    id: ultrasonic_sensor
+    update_interval: 60s
+    timeout: 2m                 # meters for timeout
+    filters:
+      - median:
+           window_size: 2
+           send_every: 2
+           send_first_at: 2
