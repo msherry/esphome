@@ -26,6 +26,7 @@ bluetooth_proxy:
 sensor:
   # DHT22 temp/humidity sensor - upper
   - platform: dht
+    id: upper_dht
     model: DHT22
     pin: GPIO4
       # number: GPIO4
@@ -39,7 +40,11 @@ sensor:
         then:
           - if:
               condition:
-                lambda: 'return isnan(x);'
+                and:
+                  - lambda: 'return isnan(x);'
+                  # Don't reset again if the first reset fails
+                  - not:
+                      script.is_running: reread_dhts
               then:
                 - logger.log:
                     format: "Upper DHT22 read failed, resetting"
@@ -48,13 +53,15 @@ sensor:
                 - switch.turn_off: upper_dht_power
                 - delay: 5s
                 - switch.turn_on: upper_dht_power
+                - script.execute: reread_dhts
     humidity:
       name: "${friendly_name} Humidity"
       accuracy_decimals: 1
-    update_interval: 60s
+    update_interval: never      # polled by the shared interval below
 
   # DHT22 temp/humidity sensor - lower
   - platform: dht
+    id: lower_dht
     model: DHT22
     pin: GPIO5
     temperature:
@@ -64,19 +71,23 @@ sensor:
         then:
           - if:
               condition:
-                lambda: 'return isnan(x);'
+                and:
+                  - lambda: 'return isnan(x);'
+                  - not:
+                      script.is_running: reread_dhts
               then:
                 - logger.log:
-                    format: "Upper DHT22 read failed, resetting"
+                    format: "Lower DHT22 read failed, resetting"
                     level: WARN
                     tag: "sauna"
                 - switch.turn_off: lower_dht_power
                 - delay: 5s
                 - switch.turn_on: lower_dht_power
+                - script.execute: reread_dhts
     humidity:
       name: "${friendly_name} Humidity lower"
       accuracy_decimals: 1
-    update_interval: 60s
+    update_interval: never      # polled by the shared interval below
 
   - platform: debug
     min_free:
@@ -93,3 +104,19 @@ switch:
     id: lower_dht_power
     restore_mode: ALWAYS_ON
     internal: true
+
+interval:
+  - interval: 60s
+    startup_delay: 3s           # let the DHT boot up
+    then:
+      - component.update: upper_dht
+      - component.update: lower_dht
+
+script:
+  # Reread both DHTs after cycling one. Only one instance allowed at a time (if both sensors fail)
+  - id: reread_dhts
+    mode: restart
+    then:
+      - delay: 3s               # DHT22 needs ~2s to boot up
+      - component.update: upper_dht
+      - component.update: lower_dht
