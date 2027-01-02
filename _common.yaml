@@ -30,13 +30,10 @@ wifi:
   fast_connect: false           # Don't pick the first BSSID found
   min_auth_mode: WPA2
 
-  # Enable fallback hotspot (captive portal) in case wifi connection fails
+  # Enable fallback hotspot in case wifi connection fails
   ap:
     ssid: !secret wifi_fallback_ssid
     password: !secret wifi_fallback_ap_password
-
-# Captive portal for fallback authentication(?)
-captive_portal:
 
 # Enable Web server.
 web_server:

@@ -134,8 +134,6 @@ BLE Heart Rate → ESP32 → Averaging → PID Controller → Actuator layer →
 - **ESP32-C3 SuperMini WiFi**: these boards have a poorly matched antenna and fail to
   authenticate at full transmit power. `output_power: 8.5dB` under `wifi:` is the fix, set in
   `_common32.yaml`, `buzzer.yaml` and `sauna_remote.yaml`.
-- **Bluetooth proxy and RAM**: drop `web_server` and `captive_portal` on devices running
-  `bluetooth_proxy`, as `bluetooth_proxy.yaml` does.
 - **Sauna DHT22s**: the lower sensor has hung when the sauna heater is switched on and only
   recovers when its power is cut. That is why each sensor is powered from a GPIO and cycled on a
   NaN read. The sensors run at 3.3V because ESP32-C3 pins are not 5V tolerant and the breakout's
