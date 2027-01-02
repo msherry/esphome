@@ -21,7 +21,7 @@ esp32_ble_tracker:
     active: true
 
 bluetooth_proxy:
-  active: false
+  active: true
 
 sensor:
   # DHT22 temp/humidity sensor - upper
