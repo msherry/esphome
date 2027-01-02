@@ -34,14 +34,16 @@ bluetooth_proxy:
 globals:
   - id: power
     type: bool
-    restore_value: false
   - id: continuous
     type: bool
-    restore_value: no
+  # Last setpoint the unit reported outside continuous mode; what leaving continuous returns to
+  - id: normal_setpoint
+    type: int
+    restore_value: yes
+    initial_value: '55'
   # millis() of the last status frame; 0 = none yet
   - id: last_status_ms
     type: uint32_t
-    restore_value: no
     initial_value: '0'
 
 # ──────────────────────────────────────────────
@@ -74,8 +76,7 @@ canbus:
     tx_pin: GPIO4
     rx_pin: GPIO5
     can_id: 0x123
-    bit_rate: 125KBPS        # or 50KBPS
-    # mode: LISTENONLY       # no ACK, no TX; safe for a first passive look
+    bit_rate: 125KBPS
     on_frame:
       - can_id: 0x3B0
         then:
@@ -97,10 +98,9 @@ canbus:
               id(last_status_ms) = millis();
 
               id(humidity).publish_state(x[0]);
-              id(setpoint_value).publish_state(x[1]);
-              // Follow setpoint changes made at the panel
-              if (!is_continuous && id(setpoint_control).state != x[1]) {
-                id(setpoint_control).publish_state(x[1]);
+              if (!is_continuous) id(normal_setpoint) = x[1];
+              if (id(setpoint_control).state != id(normal_setpoint)) {
+                id(setpoint_control).publish_state(id(normal_setpoint));
               }
               // Byte 2 is °C; whether it or byte 3 is the room temperature is unconfirmed
               id(temperature).publish_state(x[2] * 9.0 / 5.0 + 32.0);
@@ -162,10 +162,6 @@ sensor:
     device_class: humidity
     state_class: measurement
     accuracy_decimals: 0
-    filters:
-      - median:
-          window_size: 5
-          send_every: 1
 
   - platform: template
     name: "${friendly_name} Temperature"
@@ -175,16 +171,7 @@ sensor:
     state_class: measurement
     accuracy_decimals: 0
     filters:
-      - median:
-          window_size: 5
-          send_every: 1
       - delta: 1
-
-  - platform: template
-    name: "${friendly_name} Setpoint"
-    id: setpoint_value
-    unit_of_measurement: "%"
-    accuracy_decimals: 0
 
   - platform: template
     name: "${friendly_name} Raw byte 3"
@@ -216,28 +203,32 @@ binary_sensor:
     # Up while a status frame has arrived within the last three polls
     lambda: return id(last_status_ms) != 0 && millis() - id(last_status_ms) < 190000;
     on_release:
-      - lambda: id(status_text).publish_state("No response");
+      - lambda: |-
+          id(status_text).publish_state("No response");
+          id(humidity).publish_state(NAN);
+          id(temperature).publish_state(NAN);
+          id(raw_b3).publish_state(NAN);
+          id(raw_b6).publish_state(NAN);
 
 number:
   - platform: template
-    name: "${friendly_name} Change Setpoint"
+    name: "${friendly_name} Setpoint"
     id: setpoint_control
     min_value: 36
     max_value: 90
-    restore_value: true
     step: 1
     optimistic: true
+    # In continuous mode a setpoint frame would end it, so only record the value for later
     set_action:
       then:
-        - script.execute:
-            id: send_setpoint
-            sp: !lambda return x;
+        - lambda: |-
+            if (id(continuous)) id(normal_setpoint) = (int) x;
+            else id(send_setpoint).execute((int) x);
 
 switch:
   - platform: template
     name: "${friendly_name} Power"
     restore_mode: DISABLED  # the default runs turn_off_action at boot
-    id: enable_dehumid
     lambda: return id(power);
     turn_on_action:
       - script.execute:
@@ -248,11 +239,12 @@ switch:
           id: set_power
           target: false
 
+  # For a Home Assistant hygrostat: on forces the compressor to run, off hands control back to
+  # the unit at its previous setpoint. Both are absolute commands, unlike the power toggle.
   - platform: template
-    name: "${friendly_name} Continuous Mode"
+    name: "${friendly_name} Run"
     restore_mode: DISABLED  # the default runs turn_off_action at boot
-    id: continuous_mode_enable
-    lambda: return id(continuous);
+    lambda: return id(power) && id(continuous);
     turn_on_action:
       - script.execute:
           id: send_setpoint
@@ -280,11 +272,13 @@ button:
       - lambda: |-
           std::string s = id(can_tx_hex).state;
           auto c = s.find(':');
-          if (c == std::string::npos) return;
-          uint32_t cid = strtoul(s.substr(0, c).c_str(), nullptr, 16);
           std::vector<uint8_t> data;
-          size_t n = (s.size() - c - 1) / 2;
-          if (!parse_hex(s.substr(c + 1), data, n)) return;
+          size_t n = c == std::string::npos ? 0 : (s.size() - c - 1) / 2;
+          if (n == 0 || n > 8 || !parse_hex(s.substr(c + 1), data, n)) {
+            ESP_LOGW("can", "Not sent, want id:bytes in hex with 1-8 bytes: %s", s.c_str());
+            return;
+          }
+          uint32_t cid = strtoul(s.substr(0, c).c_str(), nullptr, 16);
           id(can).send_data(cid, false, data);
 
 
@@ -315,9 +309,7 @@ script:
   # The unit leaves continuous mode when it gets a normal setpoint
   - id: exit_continuous
     then:
-      - lambda: |-
-          float sp = id(setpoint_control).state;
-          id(send_setpoint).execute(std::isnan(sp) ? 55 : (int) sp);
+      - lambda: id(send_setpoint).execute(id(normal_setpoint));
 
   # Power is a toggle on the wire, so poll first and toggle only if a fresh status frame says
   # the unit is in the other state.
@@ -349,4 +341,12 @@ script:
 interval:
   - interval: 60s
     then:
-      script.execute: refresh_status
+      - script.execute: refresh_status
+      # Bound a stuck Run: with no Home Assistant for 10 minutes, hand control back to the unit
+      - lambda: |-
+          static int minutes_without_ha = 0;
+          minutes_without_ha = id(api_id).is_connected(true) ? 0 : minutes_without_ha + 1;
+          if (minutes_without_ha >= 10 && id(continuous)) {
+            ESP_LOGW("canbus", "No Home Assistant for %d min; leaving continuous mode", minutes_without_ha);
+            id(exit_continuous).execute();
+          }
