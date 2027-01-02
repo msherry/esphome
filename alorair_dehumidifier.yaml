@@ -1,0 +1,350 @@
+# Compile with:
+# esphome run alorair_dehumidifier.yaml
+
+substitutions:
+  name: dehumidifier
+  friendly_name: "Dehumidifier"
+  area: "Utility room"
+
+esp32:
+  board: nologo_esp32c3_super_mini
+  framework:
+    type: esp-idf
+    advanced:
+      flash_chip: generic
+
+packages:
+  device_base: !include _common32.yaml
+
+# Poll once everything is set up, so the entities reflect the unit's real state
+# soon after boot and not a minute later.
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - script.execute: refresh_status
+
+# esp32_ble_tracker:
+#   scan_parameters:
+#     active: true
+
+# bluetooth_proxy:
+#   active: true
+
+globals:
+  - id: power
+    type: bool
+    restore_value: false
+  - id: continuous
+    type: bool
+    restore_value: no
+  # millis() of the last status frame; 0 = none yet
+  - id: last_status_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+
+# ──────────────────────────────────────────────
+# CAN Bus Protocol
+# ──────────────────────────────────────────────
+# Bus: 125Kbps, CAN ID 0x123 out, 3B0 in
+#
+# Status frame (from unit):
+#   Byte 0: Humidity (%)
+#   Byte 1: Setpoint (%), 35 = Continuous mode
+#   Byte 2: Temperature (°C)
+#   Byte 3: Unknown, 0x19 seen. Possibly a second temperature (°C)
+#   Byte 4: Status bits
+#     Bit 0 (0x01): Power on
+#     Bit 1 (0x02): Compressor running
+#     Bit 3 (0x08): Continuous mode / Defrost
+#   Byte 5: Unknown, 0x00 seen. Possibly display/status bits
+#   Byte 6: Unknown, 0xC3 seen
+#   Byte 7: Unknown, 0x00 seen. Possibly error bits
+#
+# Command frame (to unit):
+#   Byte 0: Setpoint + 128 (to change setpoint)
+#   Byte 2: 0x01 = toggle power
+#   Continuous mode: send setpoint 35 + 128 = 163 (0xA3)
+# ──────────────────────────────────────────────
+
+canbus:
+  - platform: esp32_can
+    id: can
+    tx_pin: GPIO4
+    rx_pin: GPIO5
+    can_id: 0x123
+    bit_rate: 125KBPS        # or 50KBPS
+    # mode: LISTENONLY       # no ACK, no TX; safe for a first passive look
+    on_frame:
+      - can_id: 0x3B0
+        then:
+          - lambda: |-
+              if (x.size() < 8) return;
+              if (x[0] == 0 || x[0] > 100 || x[1] < 35 || x[1] > 90) {
+                ESP_LOGW("canbus", "Ignoring implausible status frame: %s",
+                         format_hex_pretty(x).c_str());
+                return;
+              }
+
+              bool power_on = x[4] & 0x01;
+              bool compressor = x[4] & 0x02;
+              bool cont_defrost = x[4] & 0x08;
+              bool is_continuous = x[1] == 35;
+
+              id(power) = power_on;
+              id(continuous) = is_continuous;
+              id(last_status_ms) = millis();
+
+              id(humidity).publish_state(x[0]);
+              id(setpoint_value).publish_state(x[1]);
+              // Follow setpoint changes made at the panel
+              if (!is_continuous && id(setpoint_control).state != x[1]) {
+                id(setpoint_control).publish_state(x[1]);
+              }
+              // Byte 2 is °C; whether it or byte 3 is the room temperature is unconfirmed
+              id(temperature).publish_state(x[2] * 9.0 / 5.0 + 32.0);
+              id(compressor_status).publish_state(compressor);
+              // Bit 3 means defrost only outside continuous mode
+              id(defrost_status).publish_state(cont_defrost && !is_continuous);
+
+              const char *status = "Idle";
+              if (!power_on) status = "Off";
+              else if (is_continuous) status = compressor ? "Continuous, Compressor On" : "Continuous";
+              else if (cont_defrost) status = "Defrosting";
+              else if (compressor) status = "Running";
+              id(status_text).publish_state(status);
+
+              // Not yet decoded: graph these against the known states
+              id(raw_b3).publish_state(x[3]);
+              id(raw_b6).publish_state(x[6]);
+
+              uint8_t unknown_b4 = x[4] & ~0x0B;
+              if (unknown_b4 != 0 || x[5] != 0 || x[7] != 0) {
+                char msg[40];
+                snprintf(msg, sizeof(msg), "B4 bits:%02X B5:%02X B7:%02X", unknown_b4, x[5], x[7]);
+                ESP_LOGW("canbus", "Unexpected data: %s", msg);
+                id(unknown_data).publish_state(msg);
+              }
+
+      - can_id: 0
+        can_id_mask: 0       # match everything
+        then:
+          - lambda: |-
+              // Log a frame only when it differs from the previous one
+              static uint32_t last_id = 0;
+              static uint8_t last[8];
+              static size_t last_n = 0;
+              size_t n = x.size() < sizeof(last) ? x.size() : sizeof(last);
+              bool same = can_id == last_id && n == last_n;
+              for (size_t i = 0; same && i < n; i++) same = x[i] == last[i];
+              if (same) return;
+              last_id = can_id;
+              last_n = n;
+              for (size_t i = 0; i < n; i++) last[i] = x[i];
+              ESP_LOGI("can", "rx 0x%03X rtr=%d %s", (unsigned) can_id,
+                       remote_transmission_request, format_hex_pretty(x).c_str());
+
+text_sensor:
+  - platform: template
+    name: "${friendly_name} Status"
+    id: status_text
+  - platform: template
+    name: "${friendly_name} Unknown CAN Data"
+    id: unknown_data
+    entity_category: diagnostic
+
+sensor:
+  - platform: template
+    name: "${friendly_name} Humidity"
+    id: humidity
+    unit_of_measurement: "%"
+    device_class: humidity
+    state_class: measurement
+    accuracy_decimals: 0
+    filters:
+      - median:
+          window_size: 5
+          send_every: 1
+
+  - platform: template
+    name: "${friendly_name} Temperature"
+    id: temperature
+    unit_of_measurement: "°F"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 0
+    filters:
+      - median:
+          window_size: 5
+          send_every: 1
+      - delta: 1
+
+  - platform: template
+    name: "${friendly_name} Setpoint"
+    id: setpoint_value
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "${friendly_name} Raw byte 3"
+    id: raw_b3
+    entity_category: diagnostic
+    accuracy_decimals: 0
+
+  - platform: template
+    name: "${friendly_name} Raw byte 6"
+    id: raw_b6
+    entity_category: diagnostic
+    accuracy_decimals: 0
+
+binary_sensor:
+  - platform: template
+    name: "${friendly_name} Compressor"
+    id: compressor_status
+    device_class: running
+
+  - platform: template
+    name: "${friendly_name} Defrost"
+    id: defrost_status
+    device_class: cold
+
+  - platform: template
+    name: "${friendly_name} CAN link"
+    device_class: connectivity
+    entity_category: diagnostic
+    # Up while a status frame has arrived within the last three polls
+    lambda: return id(last_status_ms) != 0 && millis() - id(last_status_ms) < 190000;
+    on_release:
+      - lambda: id(status_text).publish_state("No response");
+
+number:
+  - platform: template
+    name: "${friendly_name} Change Setpoint"
+    id: setpoint_control
+    min_value: 36
+    max_value: 90
+    restore_value: true
+    step: 1
+    optimistic: true
+    set_action:
+      then:
+        - script.execute:
+            id: send_setpoint
+            sp: !lambda return x;
+
+switch:
+  - platform: template
+    name: "${friendly_name} Power"
+    id: enable_dehumid
+    lambda: return id(power);
+    turn_on_action:
+      - script.execute:
+          id: set_power
+          target: true
+    turn_off_action:
+      - script.execute:
+          id: set_power
+          target: false
+
+  - platform: template
+    name: "${friendly_name} Continuous Mode"
+    id: continuous_mode_enable
+    lambda: return id(continuous);
+    turn_on_action:
+      - script.execute:
+          id: send_setpoint
+          sp: 35
+    turn_off_action:
+      - script.execute: exit_continuous
+
+# Bench harness: shown in the web UI, disabled by default in Home Assistant
+text:
+  - platform: template
+    id: can_tx_hex
+    name: "${friendly_name} CAN TX (id:bytes)"
+    entity_category: diagnostic
+    disabled_by_default: true
+    mode: text
+    optimistic: true
+    initial_value: "123:0000000000000000"
+
+button:
+  - platform: template
+    name: "${friendly_name} CAN send"
+    entity_category: diagnostic
+    disabled_by_default: true
+    on_press:
+      - lambda: |-
+          std::string s = id(can_tx_hex).state;
+          auto c = s.find(':');
+          if (c == std::string::npos) return;
+          uint32_t cid = strtoul(s.substr(0, c).c_str(), nullptr, 16);
+          std::vector<uint8_t> data;
+          size_t n = (s.size() - c - 1) / 2;
+          if (!parse_hex(s.substr(c + 1), data, n)) return;
+          id(can).send_data(cid, false, data);
+
+
+
+script:
+  - id: poll_status
+    then:
+      - canbus.send:
+          can_id: 0x123
+          data: [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+
+  - id: refresh_status
+    mode: restart
+    then:
+      - delay: 1s
+      - script.execute: poll_status
+
+  # 35 selects continuous mode
+  - id: send_setpoint
+    parameters:
+      sp: int
+    then:
+      - lambda: |-
+          std::vector<uint8_t> data = {(uint8_t) (sp + 128), 0, 0, 0, 0, 0, 0, 0};
+          id(can).send_data(0x123, false, data);
+      - script.execute: refresh_status
+
+  # The unit leaves continuous mode when it gets a normal setpoint
+  - id: exit_continuous
+    then:
+      - lambda: |-
+          float sp = id(setpoint_control).state;
+          id(send_setpoint).execute(std::isnan(sp) ? 55 : (int) sp);
+
+  # Power is a toggle on the wire, so poll first and toggle only if a fresh status frame says
+  # the unit is in the other state.
+  - id: set_power
+    mode: restart
+    parameters:
+      target: bool
+    then:
+      - script.execute: poll_status
+      - delay: 500ms
+      - if:
+          condition:
+            lambda: |-
+              bool fresh = id(last_status_ms) != 0 && millis() - id(last_status_ms) < 2000;
+              if (!fresh) ESP_LOGW("canbus", "No fresh status frame; not toggling power");
+              return fresh && id(power) != target;
+          then:
+            - if:
+                condition:
+                  lambda: return !target && id(continuous);
+                then:
+                  - script.execute: exit_continuous
+                  - delay: 500ms
+            - canbus.send:
+                can_id: 0x123
+                data: [0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00]
+      - script.execute: refresh_status
+
+interval:
+  - interval: 60s
+    then:
+      script.execute: refresh_status
