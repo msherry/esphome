@@ -24,12 +24,12 @@ esphome:
     then:
       - script.execute: refresh_status
 
-# esp32_ble_tracker:
-#   scan_parameters:
-#     active: true
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
 
-# bluetooth_proxy:
-#   active: true
+bluetooth_proxy:
+  active: true
 
 globals:
   - id: power
@@ -236,6 +236,7 @@ number:
 switch:
   - platform: template
     name: "${friendly_name} Power"
+    restore_mode: DISABLED  # the default runs turn_off_action at boot
     id: enable_dehumid
     lambda: return id(power);
     turn_on_action:
@@ -249,6 +250,7 @@ switch:
 
   - platform: template
     name: "${friendly_name} Continuous Mode"
+    restore_mode: DISABLED  # the default runs turn_off_action at boot
     id: continuous_mode_enable
     lambda: return id(continuous);
     turn_on_action:
